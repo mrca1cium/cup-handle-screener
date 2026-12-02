@@ -114,3 +114,25 @@ Main, Mac launchd settings, existing hosted automations, API subscription limits
 credentials, production caches and published JSON were not changed. VCP work
 remains separate. Merge, deployment, commissioning and a live refresh still
 require separate authorization.
+
+
+## Partial batch publication correction (2026-12-02)
+
+A successful refresh of 248 symbols was withheld from the website because
+SUPN had a single connection reset. Transient transport interruptions and HTTP
+5xx responses now have explicit provider error types. A batch with successful
+updates and only transient per-symbol failures returns status **1**, the
+existing shell runner's partial-success/publication contract. Failed symbols
+keep API_FAILED diagnostics; publication readiness, partial failure and exit
+status are recorded separately from success counts.
+
+Status **2** still prevents publication for unknown/excessive credit cost,
+rate limits, nontransient errors (including authentication, TLS verification
+and malformed responses), persistence failure, or a batch where every attempted
+request failed. Reservations are never refunded. No additional requests,
+retries, subscription changes, scoring changes or schedule changes are added.
+
+Offline tests exercise real transport classification, the batch result and
+the actual shell runner's post-batch section using fake Git/build commands:
+0 and 1 build/push; 2 does neither. A test passing here is not evidence of
+production deployment or refreshed market data.

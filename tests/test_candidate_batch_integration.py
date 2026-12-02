@@ -168,6 +168,42 @@ class BatchIntegrationTests(unittest.TestCase):
         self.assertEqual(batch.run(4), 0)
         self.assertTrue(all(provider == "SG" for provider, _ in self.calls))
 
+    def test_single_transient_symbol_failure_allows_other_updates_to_publish(self):
+        def fetch(symbol, *args, **kwargs):
+            if symbol == "SG":
+                raise batch.data_mod.StashGammaTransientError("connection reset")
+            return self.sg(symbol, *args, **kwargs)
+        with patch.object(batch.data_mod, "fetch_daily", side_effect=fetch):
+            self.assertEqual(batch.run(4), 1)
+        self.assertEqual(self.state["failed"], 1)
+        self.assertEqual(self.state["success"], 3)
+        self.assertTrue(self.state["publication_ready"])
+        self.assertTrue(self.state["partial_failure"])
+        self.assertTrue(self.state["data_diagnostics"]["SG"]["retryable"])
+
+    def test_all_transient_requests_failed_still_blocks_publication(self):
+        self.state.pop("twelvedata_daily_ledger")
+        with patch.object(batch.data_mod, "fetch_daily", side_effect=batch.data_mod.StashGammaTransientError("timeout")):
+            self.assertEqual(batch.run(4), 2)
+        self.assertFalse(self.state["publication_ready"])
+
+    def test_nontransient_error_still_blocks_publication_after_other_successes(self):
+        def fetch(symbol, *args, **kwargs):
+            if symbol == "SG":
+                raise batch.data_mod.StashGammaError("invalid response")
+            return self.sg(symbol, *args, **kwargs)
+        with patch.object(batch.data_mod, "fetch_daily", side_effect=fetch):
+            self.assertEqual(batch.run(4), 2)
+        self.assertGreater(self.state["success"], 0)
+        self.assertFalse(self.state["publication_ready"])
+
+    def test_unknown_twelve_data_cost_remains_blocked_after_stashgamma_success(self):
+        self.caches["SPY"]["data"]["dates"] = ["2026-11-13"]
+        self.cost = None
+        self.assertEqual(batch.run(4), 2)
+        self.assertGreater(self.state["success"], 0)
+        self.assertFalse(self.state["publication_ready"])
+
     def test_old_provider_response_is_not_marked_current(self):
         with patch.object(batch.data_mod, "refresh_twelvedata", side_effect=lambda *a: (
                 setattr(batch.data_mod, "TWELVEDATA_LAST_REQUEST_CREDITS", 1) or {"dates": ["2026-11-13"]})):

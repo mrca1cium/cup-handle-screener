@@ -374,6 +374,7 @@ def _run_locked(max_requests: int = 250, stale_days: int = 7, pause: float = 0.3
     insufficient_count = 0
     rate_limited = False
     failed = 0
+    transient_failed = 0
     last_twelvedata_request = None
     last_twelvedata_request_credits = None
     last_twelvedata_credits_left = None
@@ -513,6 +514,11 @@ def _run_locked(max_requests: int = 250, stale_days: int = 7, pause: float = 0.3
             rate_limited = True
             log.error("[%d/%d] %s 收到 429，立即停止本批：%s", index, len(selected), symbol, exc)
             break
+        except (data_mod.StashGammaTransientError, data_mod.TwelveDataTransientError) as exc:
+            diagnostics[symbol] = {"status": "API_FAILED", "provider": provider, "retryable": True}
+            failed += 1
+            transient_failed += 1
+            log.warning("[%d/%d] %s transient failure: %s", index, len(selected), symbol, exc)
         except KeyboardInterrupt:
             log.warning("收到 Ctrl-C，保留已完成 cache；下次會繼續")
             raise
@@ -544,8 +550,18 @@ def _run_locked(max_requests: int = 250, stale_days: int = 7, pause: float = 0.3
 
     # P0 market instruments already share the same bounded queue; no extra batch.
 
+    # Exit 1 is the existing runner's partial-success contract: publish valid
+    # cached results while retaining the failed symbol's diagnostics. Exit 2
+    # still blocks publication for safety/integrity failures or no successes.
+    blocked = (rate_limited or observed_credit_weight_unsafe
+               or failed > transient_failed or (failed > 0 and success == 0))
+    exit_status = 2 if blocked else (1 if transient_failed else 0)
+
     save_state(
         candidate_history=history,
+        publication_ready=not blocked,
+        partial_failure=exit_status == 1,
+        exit_status=exit_status,
         data_diagnostics=diagnostics,
         credit_blocked=observed_credit_weight_unsafe,
         insufficient_symbols=persistent_insufficient,
@@ -574,7 +590,7 @@ def _run_locked(max_requests: int = 250, stale_days: int = 7, pause: float = 0.3
         rate_limited,
         remaining_missing,
     )
-    return 2 if rate_limited or observed_credit_weight_unsafe or failed else 0
+    return exit_status
 
 
 def _run_with_lock(max_requests: int = 250, stale_days: int = 7, pause: float = 0.35):

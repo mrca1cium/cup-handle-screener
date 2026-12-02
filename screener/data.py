@@ -53,6 +53,10 @@ class StashGammaError(RuntimeError):
     """StashGamma historical-data request failed."""
 
 
+class StashGammaTransientError(StashGammaError):
+    """A transport interruption or temporary server error for one request."""
+
+
 class StashGammaRateLimitError(StashGammaError):
     """StashGamma returned 429; the caller should stop the current batch."""
 
@@ -63,6 +67,10 @@ class StashGammaUnavailableError(StashGammaError):
 
 class TwelveDataError(RuntimeError):
     """Twelve Data historical-data request failed."""
+
+
+class TwelveDataTransientError(TwelveDataError):
+    """A transport interruption or temporary server error for one request."""
 
 
 class TwelveDataRateLimitError(TwelveDataError):
@@ -245,6 +253,10 @@ def _stashgamma(symbol: str, range_: str, timeout: int = 30) -> Optional[dict]:
         )
     except KeyboardInterrupt:
         raise
+    except requests.exceptions.SSLError as e:
+        raise StashGammaError("%s TLS verification failed" % symbol) from e
+    except (requests.ConnectionError, requests.Timeout) as e:
+        raise StashGammaTransientError("%s transient transport failure" % symbol) from e
     except Exception as e:  # noqa: BLE001
         raise StashGammaError("%s request 失敗：%s" % (symbol, e))
 
@@ -257,6 +269,8 @@ def _stashgamma(symbol: str, range_: str, timeout: int = 30) -> Optional[dict]:
             "%s StashGamma API key 無效或未獲授權（HTTP %d）"
             % (symbol, r.status_code)
         )
+    if 500 <= r.status_code < 600:
+        raise StashGammaTransientError("%s temporary HTTP %d" % (symbol, r.status_code))
     if r.status_code != 200:
         raise StashGammaError(
             "%s StashGamma HTTP %d: %s" % (symbol, r.status_code, r.text[:300])
@@ -426,6 +440,10 @@ def _twelvedata(symbol: str, range_: str = "2y", timeout: int = 30) -> Optional[
         )
     except KeyboardInterrupt:
         raise
+    except requests.exceptions.SSLError as e:
+        raise TwelveDataError("%s TLS verification failed" % symbol) from e
+    except (requests.ConnectionError, requests.Timeout) as e:
+        raise TwelveDataTransientError("%s transient transport failure" % symbol) from e
     except Exception as e:  # noqa: BLE001
         raise TwelveDataError("%s request 失敗：%s" % (symbol, e))
 
@@ -461,6 +479,8 @@ def _twelvedata(symbol: str, range_: str = "2y", timeout: int = 30) -> Optional[
             "%s Twelve Data API key 無效或未獲授權（HTTP %d）"
             % (symbol, r.status_code)
         )
+    if 500 <= r.status_code < 600:
+        raise TwelveDataTransientError("%s temporary HTTP %d" % (symbol, r.status_code))
     if r.status_code != 200:
         raise TwelveDataError(
             "%s Twelve Data HTTP %d: %s" % (symbol, r.status_code, r.text[:300])
