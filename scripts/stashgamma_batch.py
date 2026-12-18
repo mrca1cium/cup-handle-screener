@@ -60,7 +60,22 @@ def load_cache_meta(symbol: str):
 
 
 def candidate_rows():
-    core, extra = get_broad_market()
+    try:
+        core, extra = get_broad_market()
+    except RuntimeError:
+        # Metadata discovery must not prevent refresh of an established pool.
+        # Keep state I/O outside the protected call so persistence errors fail closed.
+        state = load_state()
+        snapshot = state.get("universe_symbols")
+        if not isinstance(snapshot, list) or not snapshot or not all(
+            isinstance(s, str) and s.strip() and s == s.strip().upper()
+            for s in snapshot
+        ):
+            raise
+        saved = {r["symbol"]: r for r in (state.get("universe_rows") or [])
+                 if isinstance(r, dict) and isinstance(r.get("symbol"), str)}
+        log.warning("Universe metadata unavailable; retaining %d persisted symbols", len(snapshot))
+        return [dict(saved.get(s, {}), symbol=s) for s in dict.fromkeys(snapshot)]
     rows = core + extra
     cheap, _stats = _cheap_filter(
         rows,
