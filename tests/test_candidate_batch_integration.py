@@ -13,6 +13,9 @@ from scripts.candidate_priority import initialize_credit_ledger, credit_remainin
 from scripts.initialize_twelvedata_ledger import main as initialize
 
 
+REAL_CANDIDATE_ROWS = batch.candidate_rows
+
+
 class BatchIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -68,6 +71,15 @@ class BatchIntegrationTests(unittest.TestCase):
         if self.failure:
             raise self.failure
         return {"dates": ["2026-11-20"]}
+
+    def test_metadata_outage_still_runs_metered_snapshot_refresh(self):
+        with patch.object(batch, "candidate_rows", side_effect=REAL_CANDIDATE_ROWS), \
+             patch.object(batch, "get_broad_market", side_effect=RuntimeError("metadata outage")):
+            self.assertEqual(batch.run(4), 0)
+        self.assertEqual(len(self.calls), 4)
+        self.assertEqual(self.state["updated_current"], 4)
+        self.assertEqual(self.state["universe_symbols"], ["TD1", "TD2", "SG", "NEW"])
+        self.assertEqual(self.state["twelvedata_daily_ledger"]["credits"], 16)
 
     def test_entire_batch_runs_and_reserves_before_requests(self):
         self.assertEqual(batch.run(4), 0)
