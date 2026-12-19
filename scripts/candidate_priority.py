@@ -7,6 +7,7 @@ import copy
 from screener.freshness import is_session, NY, close_hour, PROVIDER_GRACE
 
 MIN_RECHECK_SECONDS = 12 * 3600
+RECHECK_JITTER_SECONDS = 5 * 60
 HISTORY_TRADING_DAYS = 20
 RESERVE_GENERAL_FRACTION = 0.20
 
@@ -45,7 +46,7 @@ def eligible_for_refresh(payload, target_date, now, stale_seconds, priority=Fals
         # Do not let a 12h scheduler interval miss by a few seconds forever.
         if now >= ready.timestamp() and fetched < ready.timestamp():
             return True
-        return now - fetched >= MIN_RECHECK_SECONDS
+        return now - fetched >= MIN_RECHECK_SECONDS - RECHECK_JITTER_SECONDS
     return now - fetched >= (MIN_RECHECK_SECONDS if priority else stale_seconds)
 
 

@@ -38,6 +38,17 @@ class CandidatePriorityTests(unittest.TestCase):
         self.assertTrue(eligible_for_refresh(payload, "2026-11-20", 1000 + 13 * 3600, 7 * 86400, True))
         self.assertFalse(eligible_for_refresh(payload, "2026-11-20", 1000 + 13 * 3600, 7 * 86400, False))
 
+    def test_priority_retry_allows_small_scheduler_jitter(self):
+        import datetime
+        now = datetime.datetime(2026, 12, 3, 13, 0, 26, tzinfo=datetime.timezone.utc).timestamp()
+        fetched = datetime.datetime(2026, 12, 3, 1, 0, 38, tzinfo=datetime.timezone.utc).timestamp()
+        payload = {"fetched_at": fetched, "data": {"dates": ["2026-12-01"]}}
+        self.assertTrue(eligible_for_refresh(payload, "2026-12-02", now, 7 * 86400, True))
+        self.assertFalse(eligible_for_refresh(payload, "2026-12-02", fetched + 11 * 3600, 7 * 86400, True))
+        self.assertFalse(eligible_for_refresh(payload, "2026-12-02", now, 7 * 86400, False))
+        payload["data"]["dates"] = ["2026-12-02"]
+        self.assertFalse(eligible_for_refresh(payload, "2026-12-02", now, 7 * 86400, True))
+
     def test_up_to_date_priority_not_refetched(self):
         payload = {"fetched_at": 1000, "data": {"dates": ["2026-11-20"]}}
         self.assertFalse(eligible_for_refresh(payload, "2026-11-20", 1000 + 3600, 7 * 86400, True))

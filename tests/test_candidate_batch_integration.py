@@ -81,6 +81,19 @@ class BatchIntegrationTests(unittest.TestCase):
         self.assertEqual(self.state["universe_symbols"], ["TD1", "TD2", "SG", "NEW"])
         self.assertEqual(self.state["twelvedata_daily_ledger"]["credits"], 16)
 
+    def test_all_stale_responses_are_partial_success(self):
+        with patch.object(batch.data_mod, "refresh_twelvedata", return_value={"dates": ["2026-11-19"]}), \
+             patch.object(batch.data_mod, "fetch_daily", return_value={"dates": ["2026-11-19"]}):
+            with patch.dict(os.environ, {"TWELVEDATA_API_KEY": ""}):
+                self.assertEqual(batch.run(4), 1)
+        self.assertGreater(self.state["success"], 0)
+        self.assertEqual(self.state["updated_current"], 0)
+        self.assertEqual(self.state["stale_responses"], self.state["success"])
+        self.assertTrue(self.state["freshness_incomplete"])
+        self.assertTrue(self.state["publication_ready"])
+        self.assertEqual(self.state["failed"], 0)
+        self.assertEqual(self.state["expected_session"], "2026-11-20")
+
     def test_entire_batch_runs_and_reserves_before_requests(self):
         self.assertEqual(batch.run(4), 0)
         self.assertEqual(self.calls[0], ("TD", "TD1"))
@@ -219,7 +232,9 @@ class BatchIntegrationTests(unittest.TestCase):
     def test_old_provider_response_is_not_marked_current(self):
         with patch.object(batch.data_mod, "refresh_twelvedata", side_effect=lambda *a: (
                 setattr(batch.data_mod, "TWELVEDATA_LAST_REQUEST_CREDITS", 1) or {"dates": ["2026-11-13"]})):
-            self.assertEqual(batch.run(1), 0)
+            self.assertEqual(batch.run(1), 1)
+        self.assertEqual(self.state["twelvedata_daily_ledger"]["credits"], 8)
+        self.assertTrue(self.state["freshness_incomplete"])
         self.assertEqual(self.state["updated_current"], 0)
         self.assertEqual(self.state["data_diagnostics"]["TD1"]["status"], "STALE")
 

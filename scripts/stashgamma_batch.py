@@ -570,12 +570,20 @@ def _run_locked(max_requests: int = 250, stale_days: int = 7, pause: float = 0.3
     # still blocks publication for safety/integrity failures or no successes.
     blocked = (rate_limited or observed_credit_weight_unsafe
                or failed > transient_failed or (failed > 0 and success == 0))
-    exit_status = 2 if blocked else (1 if transient_failed else 0)
+    stale_responses = success - updated_current
+    freshness_incomplete = stale_responses > 0
+    exit_status = 2 if blocked else (1 if transient_failed or freshness_incomplete else 0)
+    if freshness_incomplete:
+        log.warning("Freshness incomplete: %d/%d successful responses still behind %s",
+                    stale_responses, success, target_date)
 
     save_state(
         candidate_history=history,
         publication_ready=not blocked,
         partial_failure=exit_status == 1,
+        freshness_incomplete=freshness_incomplete,
+        stale_responses=stale_responses,
+        expected_session=target_date,
         exit_status=exit_status,
         data_diagnostics=diagnostics,
         credit_blocked=observed_credit_weight_unsafe,
